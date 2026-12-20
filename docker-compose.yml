@@ -19,10 +19,11 @@ services:
 
   mock:
     build: .
-    command: ["uvicorn", "mock_services.app:app", "--host", "0.0.0.0", "--port", "8001"]
     restart: unless-stopped
     env_file: .env
     environment:
+      APP_MODULE: mock_services.app:app
+      PORT: "8001"
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/mock_services
     ports:
       - "${MOCK_PORT:-8001}:8001"
@@ -37,12 +38,13 @@ services:
 
   workflow:
     build: .
-    command: ["uvicorn", "workflow.app:app", "--host", "0.0.0.0", "--port", "8000"]
     # "always": a crashed workflow (including the simulated crash) is restarted,
     # and on startup it resumes every in-flight order from its checkpoint.
     restart: always
     env_file: .env
     environment:
+      APP_MODULE: workflow.app:app
+      PORT: "8000"
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/order_workflow
       MOCK_SERVICES_URL: http://mock:8001
     ports:

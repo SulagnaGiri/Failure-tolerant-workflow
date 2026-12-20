@@ -266,8 +266,40 @@ so the ledger shows one charge, one refund and a net of 0.
 
 ## Deploy
 
-Both parts must be public, start with `docker compose up`, and keep Postgres on a
-persistent volume. The simplest way is one small Linux VM with Docker:
+### Railway (used for the public URLs)
+
+Railway runs the same Dockerfile as two services from this repo, plus a Postgres database
+with a persistent volume. `railway.json` sets the health check (`/health`) and
+`restartPolicyType: ALWAYS`, so a crashed workflow is restarted and resumes its orders.
+
+1. **New Project → Deploy PostgreSQL.** Railway attaches a volume to it automatically.
+2. **New → GitHub Repo → this repo.** Rename the service to `mock`. Under **Variables**, add:
+   ```
+   APP_MODULE=mock_services.app:app
+   PORT=8001
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   ADMIN_TOKEN=<a long random string>
+   ```
+   Then **Settings → Networking → Generate Domain** (port 8001).
+3. **New → GitHub Repo → this repo** again. Rename the service to `workflow`. Variables:
+   ```
+   APP_MODULE=workflow.app:app
+   PORT=8000
+   DATABASE_URL=${{Postgres.DATABASE_URL}}
+   MOCK_SERVICES_URL=http://${{mock.RAILWAY_PRIVATE_DOMAIN}}:8001
+   MOCK_PUBLIC_URL=https://${{mock.RAILWAY_PUBLIC_DOMAIN}}
+   ADMIN_TOKEN=<same string as above>
+   ```
+   Then **Settings → Networking → Generate Domain** (port 8000).
+4. Check `https://<workflow-domain>/health` and `https://<mock-domain>/health`.
+
+The failure profile defaults (20% timeouts, 10% 5xx, 5% 429, rejected customers and SKUs)
+apply unless you override them with the variables in `.env.example`. Both services share
+the one Postgres database. Their tables have different names, and the checkpointer's
+tables live next to the workflow's. The workflow talks to the mock over Railway's private
+network. `scripts/serve.py` listens on IPv4 and IPv6 at once, which that network needs.
+
+### Any Linux VM with Docker Compose
 
 ```bash
 # on the VM (ports 80 and 443 open)
@@ -278,12 +310,12 @@ cp .env.example .env
 #   MOCK_DOMAIN=mock.<vm-ip-with-dashes>.sslip.io
 #   MOCK_PUBLIC_URL=https://mock.<vm-ip-with-dashes>.sslip.io
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-curl https://$WORKFLOW_DOMAIN/health && curl https://$MOCK_DOMAIN/health
 ```
 
-Caddy gets HTTPS certificates automatically. Postgres data (checkpoints, orders, ledger)
-lives in the `pgdata` volume and survives restarts and redeploys. Admin endpoints need the
-header `X-Admin-Token: $ADMIN_TOKEN`. The compose override needs Docker Compose 2.24 or newer.
+Caddy gets HTTPS certificates automatically, and Postgres data lives in the `pgdata` volume.
+The compose override needs Docker Compose 2.24 or newer.
+
+Admin endpoints need the header `X-Admin-Token: <ADMIN_TOKEN>` on either platform.
 
 ## Project layout
 
@@ -291,7 +323,7 @@ header `X-Admin-Token: $ADMIN_TOKEN`. The compose override needs Docker Compose 
 mock_services/   app.py (endpoints, fault injection, idempotency) · store.py (Postgres) · failures.py (profile)
 workflow/        graph.py (LangGraph nodes) · services.py (retries, backoff, classification) · keys.py
                  app.py (API, runner, resume) · db.py (orders, history, dead letters) · invariants.py
-scripts/         chaos_run.py
+scripts/         chaos_run.py · serve.py (container entrypoint, dual-stack)
 tests/           pytest suite (needs Postgres)
 docker/          Postgres init script, Caddyfile
 ```

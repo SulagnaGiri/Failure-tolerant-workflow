@@ -15,6 +15,5 @@ RUN useradd --create-home --uid 10001 app
 USER app
 
 EXPOSE 8000 8001
-# Default: the order workflow. Run with a single worker: orders run as
-# in-process tasks, and one process owns resuming them after a restart.
-CMD ["uvicorn", "workflow.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# APP_MODULE picks the service, PORT the port (see scripts/serve.py).
+CMD ["python", "scripts/serve.py"]
