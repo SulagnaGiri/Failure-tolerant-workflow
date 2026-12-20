@@ -8,6 +8,7 @@ POST /dead-letters/{id}/retry      resume a dead-lettered order after the cause 
 GET  /stats                        counts by final state
 GET  /invariants                   check the rules against the services' ledger
 GET  /health
+GET  /                             dashboard (workflow/static/index.html)
 """
 
 from __future__ import annotations
@@ -16,10 +17,12 @@ import asyncio
 import logging
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Callable, Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Body, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from pydantic import BaseModel, Field
 
@@ -30,6 +33,8 @@ from .invariants import check_invariants
 from .services import ServiceClient
 
 log = logging.getLogger("workflow")
+
+DASHBOARD = Path(__file__).parent / "static" / "index.html"
 
 
 class OrderIn(BaseModel):
@@ -227,6 +232,46 @@ def create_app(settings: Settings | None = None, crash: Callable[[], None] | Non
     @app.get("/admin/crash-points")
     async def crash_points():
         return {"enabled": settings.enable_crash_simulation, "points": CRASH_POINTS}
+
+    # ---- dashboard ---------------------------------------------------------
+    # The browser cannot call the mock directly (another origin), so the few
+    # mock endpoints the dashboard needs are relayed here.
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    async def dashboard():
+        return HTMLResponse(DASHBOARD.read_text(encoding="utf-8"))
+
+    @app.get("/ui/config", include_in_schema=False)
+    async def ui_config():
+        return {
+            "mock_public_url": settings.mock_public_url or settings.mock_services_url,
+            "crash_simulation": settings.enable_crash_simulation,
+            "admin_token_required": bool(settings.admin_token),
+            "http_timeout_seconds": settings.http_timeout_seconds,
+            "retry_max_attempts": settings.retry_max_attempts,
+            "retry_base_delay_seconds": settings.retry_base_delay_seconds,
+            "retry_max_delay_seconds": settings.retry_max_delay_seconds,
+        }
+
+    async def relay(method: str, path: str, json: dict | None = None):
+        headers = {"X-Admin-Token": settings.admin_token} if settings.admin_token else {}
+        async with httpx.AsyncClient(base_url=settings.mock_services_url, timeout=15) as client:
+            resp = await client.request(method, path, json=json, headers=headers)
+        if resp.status_code >= 400:
+            raise HTTPException(resp.status_code, resp.text)
+        return resp.json()
+
+    @app.get("/ui/mock/failure-profile", include_in_schema=False)
+    async def ui_profile():
+        return await relay("GET", "/admin/failure-profile")
+
+    @app.put("/ui/mock/failure-profile", dependencies=[Depends(require_admin)], include_in_schema=False)
+    async def ui_update_profile(changes: dict = Body(...)):
+        return await relay("PUT", "/admin/failure-profile", changes)
+
+    @app.get("/ui/mock/orders/{order_id}", include_in_schema=False)
+    async def ui_mock_records(order_id: str):
+        return await relay("GET", f"/admin/orders/{order_id}")
 
     return app
 

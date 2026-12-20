@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order workflow dashboard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #e4e7ec; --text: #1d2430; --muted: #667085;
+    --green: #12805c; --green-bg: #e7f6ef; --red: #c4320a; --red-bg: #fdeee8;
+    --amber: #a15c07; --amber-bg: #fef4e2; --blue: #175cd3; --blue-bg: #eaf1fd;
+    --purple: #6941c6; --purple-bg: #f1ecfc; --gray-bg: #f1f3f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { background: #101828; color: #fff; padding: 14px 28px; display: flex; align-items: center; gap: 18px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  header .sub { color: #98a2b3; font-size: 13px; }
+  header .right { margin-left: auto; display: flex; gap: 12px; align-items: center; font-size: 13px; }
+  header a { color: #b2ccff; text-decoration: none; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #98a2b3; margin-right: 5px; }
+  .dot.ok { background: #32d583; } .dot.bad { background: #f97066; }
+  nav { background: #fff; border-bottom: 1px solid var(--line); padding: 0 28px; display: flex; gap: 4px; }
+  nav button { border: 0; background: none; padding: 12px 14px; font: inherit; color: var(--muted); cursor: pointer;
+               border-bottom: 2px solid transparent; }
+  nav button.active { color: var(--text); border-bottom-color: var(--blue); font-weight: 600; }
+  nav .count { background: var(--red-bg); color: var(--red); border-radius: 10px; padding: 0 7px; font-size: 12px; margin-left: 4px; }
+  main { padding: 22px 28px 60px; max-width: 1400px; }
+  .tab { display: none; } .tab.active { display: block; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; } .row > .card { flex: 1; min-width: 300px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .stat .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .03em; }
+  .stat .value { font-size: 26px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat.green .value { color: var(--green); } .stat.red .value { color: var(--red); }
+  .stat.amber .value { color: var(--amber); } .stat.blue .value { color: var(--blue); }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  button.btn { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 7px 12px;
+               cursor: pointer; color: var(--text); }
+  button.btn:hover { background: var(--gray-bg); }
+  button.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  button.btn.primary:hover { background: #1849a9; }
+  button.btn:disabled { opacity: .5; cursor: default; }
+  .scenarios { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+  .scenario { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 11px 13px;
+              cursor: pointer; font: inherit; color: inherit; }
+  .scenario:hover { border-color: var(--blue); background: var(--blue-bg); }
+  .scenario b { display: block; margin-bottom: 2px; }
+  .scenario span { color: var(--muted); font-size: 12.5px; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; text-transform: uppercase;
+       letter-spacing: .03em; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--gray-bg); }
+  .badge { display: inline-block; border-radius: 12px; padding: 1px 9px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .b-completed, .b-success, .b-pass { background: var(--green-bg); color: var(--green); }
+  .b-failed, .b-permanent_error, .b-gave_up, .b-fail, .b-compensation_failed { background: var(--red-bg); color: var(--red); }
+  .b-retry { background: var(--amber-bg); color: var(--amber); }
+  .b-running, .b-pending, .b-resumed, .b-retried_from_dead_letter { background: var(--blue-bg); color: var(--blue); }
+  .b-compensating, .b-undo { background: var(--purple-bg); color: var(--purple); }
+  .b-simulated_crash, .b-workflow_error { background: #101828; color: #fff; }
+  .b-neutral { background: var(--gray-bg); color: var(--muted); }
+  .rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; }
+  .rule { border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px; }
+  .rule.pass { border-color: #a6e4c8; background: #f3fbf7; } .rule.fail { border-color: #f9b8a3; background: #fff6f3; }
+  .rule .name { font-weight: 600; } .rule .desc { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .progress { height: 8px; background: var(--gray-bg); border-radius: 5px; overflow: hidden; margin: 6px 0; }
+  .progress > div { height: 100%; background: var(--blue); transition: width .3s; }
+  label.field { display: block; margin-bottom: 10px; } label.field span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  input[type=text], input[type=number], input[type=password], select {
+    font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; background: #fff; width: 100%; }
+  .inline { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; } .inline > * { width: auto; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; font-variant-numeric: tabular-nums; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  /* drawer */
+  #drawer-bg { position: fixed; inset: 0; background: rgba(16,24,40,.35); display: none; z-index: 10; }
+  #drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(1180px, 96vw); background: var(--bg); z-index: 11;
+            transform: translateX(100%); transition: transform .2s; overflow-y: auto; box-shadow: -8px 0 30px rgba(16,24,40,.15); }
+  #drawer.open { transform: none; } #drawer-bg.open { display: block; }
+  #drawer .head { background: #fff; border-bottom: 1px solid var(--line); padding: 16px 24px; display: flex; gap: 14px;
+                  align-items: center; position: sticky; top: 0; z-index: 2; }
+  #drawer .head h2 { margin: 0; font-size: 17px; }
+  #drawer .body { padding: 18px 24px 40px; }
+  .pipeline { display: flex; align-items: stretch; gap: 0; margin: 4px 0 6px; flex-wrap: wrap; }
+  .node { flex: 1; min-width: 150px; border: 2px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .node .t { font-weight: 600; } .node .s { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .node.done { border-color: #6ce9a6; background: #f3fbf7; }
+  .node.failed { border-color: #fda29b; background: #fff6f3; }
+  .node.active { border-color: #84adff; background: #f5f8ff; }
+  .node.undone { border-color: #bdb4fe; background: #f8f6fe; }
+  .node.skipped { opacity: .5; border-style: dashed; }
+  .arrow { align-self: center; color: var(--muted); padding: 0 6px; font-size: 18px; }
+  .banner { border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13.5px; }
+  .banner.crash { background: #101828; color: #fff; } .banner.fail { background: var(--red-bg); color: var(--red); }
+  .banner.ok { background: var(--green-bg); color: var(--green); } .banner.comp { background: var(--purple-bg); color: var(--purple); }
+  .cols { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; } @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
+  .tl { list-style: none; margin: 0; padding: 0; }
+  .tl li { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--line); }
+  .tl .time { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 2px; }
+  .tl .what { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .tl .wait { margin-top: 4px; font-size: 12.5px; color: var(--amber); }
+  .tl .note { margin-top: 3px; font-size: 12.5px; color: var(--muted); }
+  .gen-head { font-weight: 600; margin: 12px 0 2px; color: var(--blue); }
+  .rec h3 { font-size: 13px; margin: 14px 0 6px; } .rec h3:first-child { margin-top: 0; }
+  .rec table td, .rec table th { padding: 5px 6px; font-size: 12.5px; }
+  .hits2 { color: var(--amber); font-weight: 600; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #101828; color: #fff;
+           padding: 9px 16px; border-radius: 8px; display: none; z-index: 20; }
+  .modal { position: fixed; inset: 0; background: rgba(16,24,40,.45); display: none; align-items: center; justify-content: center; z-index: 30; }
+  .modal.open { display: flex; } .modal .box { background: #fff; border-radius: 12px; padding: 20px; width: 380px; }
+  .empty { color: var(--muted); padding: 14px 0; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Failure-tolerant order workflow</h1>
+    <div class="sub">reserve stock → charge payment → create shipment → send confirmation · compensate · dead letter</div>
+  </div>
+  <div class="right">
+    <span><span class="dot" id="h-wf"></span>workflow</span>
+    <span><span class="dot" id="h-mock"></span>mock services</span>
+    <a href="/docs" target="_blank">API docs ↗</a>
+    <a id="mock-link" href="#" target="_blank">Mock API ↗</a>
+    <button class="btn" id="admin-btn" style="padding:4px 10px">🔑 Admin token</button>
+  </div>
+</header>
+<nav>
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="orders">Orders</button>
+  <button data-tab="dead">Dead letters <span class="count" id="dl-count" style="display:none"></span></button>
+  <button data-tab="profile">Failure profile</button>
+</nav>
+
+<main>
+  <!-- OVERVIEW -->
+  <section class="tab active" id="tab-overview">
+    <div class="stats" id="stats"></div>
+
+    <div class="card">
+      <div class="inline" style="justify-content:space-between;margin-bottom:10px">
+        <h2 style="margin:0">Invariant checks <span class="muted small" id="inv-scope"></span></h2>
+        <div class="inline">
+          <select id="inv-run" style="min-width:230px"><option value="">All orders</option></select>
+          <button class="btn primary" id="inv-btn">Run checks</button>
+        </div>
+      </div>
+      <div class="rules" id="rules"><div class="muted">Checks compare every order with the payment, stock and shipping records (the ground truth). Click "Run checks".</div></div>
+    </div>
+
+    <div class="row">
+      <div class="card">
+        <h2>Place an order</h2>
+        <div class="scenarios" id="scenarios"></div>
+      </div>
+      <div class="card" style="max-width:520px">
+        <h2>Chaos run</h2>
+        <div class="muted small" style="margin-bottom:10px">Sends many orders at once against the current failure profile, waits until every order is final, then runs the invariant checks for this run.</div>
+        <div class="inline" style="margin-bottom:8px">
+          <label class="field" style="margin:0"><span>Orders</span><input type="number" id="chaos-n" value="200" min="1" max="1000" style="width:90px"></label>
+          <label class="field" style="margin:0"><span>At once</span><input type="number" id="chaos-c" value="40" min="1" max="200" style="width:80px"></label>
+          <label class="field" style="margin:0"><span>Rejected share</span><input type="number" id="chaos-r" value="15" min="0" max="100" style="width:80px"></label>
+          <button class="btn primary" id="chaos-btn">Start chaos run</button>
+        </div>
+        <div id="chaos-status" class="small"></div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="card"><h2>Retries by error <span class="muted small">(all runs)</span></h2><div id="retries"></div></div>
+      <div class="card"><h2>Runs</h2><div id="runs"></div></div>
+    </div>
+  </section>
+
+  <!-- ORDERS -->
+  <section class="tab" id="tab-orders">
+    <div class="card">
+      <div class="inline" style="margin-bottom:10px">
+        <label class="field" style="margin:0"><span>Status</span>
+          <select id="f-status"><option value="">All</option><option>completed</option><option>failed</option>
+            <option>compensation_failed</option><option>running</option><option>compensating</option><option>pending</option></select></label>
+        <label class="field" style="margin:0"><span>Run</span><select id="f-run" style="min-width:230px"><option value="">All</option></select></label>
+        <label class="field" style="margin:0"><span>Find order id</span><input type="text" id="f-id" placeholder="order id" style="width:230px"></label>
+        <button class="btn" id="f-open">Open</button>
+      </div>
+      <table><thead><tr><th>Order</th><th>Customer</th><th>Amount</th><th>Status</th><th>Step</th><th>Failure</th><th>Created</th></tr></thead>
+        <tbody id="orders-body"></tbody></table>
+    </div>
+  </section>
+
+  <!-- DEAD LETTERS -->
+  <section class="tab" id="tab-dead">
+    <div class="card">
+      <div class="inline" style="justify-content:space-between;margin-bottom:10px">
+        <div><h2 style="margin:0">Dead letters</h2>
+          <div class="muted small">Orders the workflow could not complete. Everything they did was undone; a person decides what happens next.</div></div>
+        <select id="dl-filter" style="width:160px"><option value="open">Open</option><option value="retried">Retried</option><option value="all">All</option></select>
+      </div>
+      <table><thead><tr><th>Order</th><th>Failed step</th><th>Kind</th><th>Reason</th><th>Compensation (what was undone)</th><th>When</th><th></th></tr></thead>
+        <tbody id="dl-body"></tbody></table>
+    </div>
+  </section>
+
+  <!-- FAILURE PROFILE -->
+  <section class="tab" id="tab-profile">
+    <div class="row">
+      <div class="card">
+        <h2>Mock services: failure profile</h2>
+        <div class="muted small" style="margin-bottom:12px">Every request to the mock draws one fault from these rates. Permanent rejections are fixed lists: the same customer or SKU is rejected every time.</div>
+        <div class="inline" style="margin-bottom:12px">
+          <span class="muted small">Presets:</span>
+          <button class="btn" data-preset="calm">Calm (no faults)</button>
+          <button class="btn" data-preset="default">Assignment default (20% / 10% / 5%)</button>
+          <button class="btn" data-preset="heavy">Heavy (40% / 20% / 10%)</button>
+        </div>
+        <div class="row" style="gap:14px">
+          <div style="flex:1;min-width:220px">
+            <label class="field"><span>Timeouts (%)</span><input type="number" id="p-timeout" step="1" min="0" max="100"></label>
+            <label class="field"><span>Server errors 5xx (%)</span><input type="number" id="p-server" step="1" min="0" max="100"></label>
+            <label class="field"><span>Rate limits 429 (%)</span><input type="number" id="p-rate" step="1" min="0" max="100"></label>
+            <label class="field"><span>Stall on timeout (seconds)</span><input type="number" id="p-stall" step="0.5" min="0"></label>
+            <label class="field"><span>Retry-After header (seconds)</span><input type="number" id="p-ra" step="0.1" min="0"></label>
+            <label class="field"><input type="checkbox" id="p-comp" style="width:auto"> Faults also hit compensation calls (refund, release, cancel)</label>
+          </div>
+          <div style="flex:1;min-width:260px">
+            <label class="field"><span>Payment always declined for customers</span><input type="text" id="p-pay"></label>
+            <label class="field"><span>Shipping always rejected for customers</span><input type="text" id="p-ship"></label>
+            <label class="field"><span>Out-of-stock SKUs</span><input type="text" id="p-sku"></label>
+            <div class="muted small">Comma separated. Remove a customer here to "fix the cause", then retry their dead letter.</div>
+          </div>
+        </div>
+        <div class="inline" style="margin-top:8px"><button class="btn primary" id="p-save">Save profile</button><span id="p-msg" class="small muted"></span></div>
+      </div>
+      <div class="card" style="max-width:420px">
+        <h2>Workflow: retry policy</h2>
+        <dl class="kv" id="policy"></dl>
+        <div class="muted small" style="margin-top:12px">
+          <b>Transient</b> (timeout, 5xx, 429, 409 in progress) → retry with the <b>same idempotency key</b>.<br>
+          <b>Permanent</b> (402 declined, 422 out of stock / undeliverable) → <b>never retried</b>, compensate at once.<br>
+          Backoff: wait a random time between ½ and 1 × min(max, base × 2<sup>attempt−1</sup>), and never less than the server's Retry-After.
+        </div>
+        <h2 style="margin-top:16px">What a timeout really did</h2>
+        <div class="muted small"><b>lost_response</b>: the effect happened, the reply was lost.<br><b>slow_commit</b>: the effect happened after the caller gave up.<br><b>dropped</b>: nothing happened.<br>The caller cannot tell these apart, so every retry must reuse the key.</div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="drawer-bg"></div>
+<aside id="drawer"><div class="head">
+  <button class="btn" id="drawer-close">✕</button><h2 id="d-title"></h2><span id="d-badge"></span>
+  <span class="muted small" id="d-meta"></span><span style="margin-left:auto" class="muted small" id="d-live"></span>
+</div><div class="body" id="d-body"></div></aside>
+
+<div class="modal" id="admin-modal"><div class="box">
+  <h2>Admin token</h2>
+  <div class="muted small" style="margin-bottom:10px">Needed to change the failure profile and to retry dead letters. Kept only in this browser.</div>
+  <input type="password" id="admin-input" placeholder="paste the ADMIN_TOKEN">
+  <div class="inline" style="margin-top:12px;justify-content:flex-end">
+    <button class="btn" id="admin-clear">Clear</button><button class="btn primary" id="admin-save">Save</button></div>
+</div></div>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const FINAL = ["completed", "failed", "compensation_failed"];
+const STEPS = ["reserve_stock", "charge_payment", "create_shipment", "send_confirmation"];
+const STEP_LABEL = { reserve_stock: "Reserve stock", charge_payment: "Charge payment", create_shipment: "Create shipment", send_confirmation: "Send confirmation" };
+const UNDO_OF = { release_stock: "reserve_stock", refund_payment: "charge_payment", cancel_shipment: "create_shipment" };
+let CONFIG = {}, PROFILE = null, currentOrder = null, drawerTimer = null;
+
+function token() { return localStorage.getItem("adminToken") || ""; }
+async function api(path, opts = {}) {
+  const headers = { "content-type": "application/json", ...(opts.headers || {}) };
+  if (token()) headers["X-Admin-Token"] = token();
+  const resp = await fetch(path, { ...opts, headers });
+  if (!resp.ok) {
+    let msg = await resp.text();
+    try { msg = JSON.parse(msg).detail || msg; } catch {}
+    const err = new Error(resp.status === 401 ? "Admin token needed (🔑 top right)" : `${resp.status}: ${msg}`);
+    err.status = resp.status; throw err;
+  }
+  return resp.json();
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 3500); }
+const badge = (cls, text) => `<span class="badge b-${esc(cls)}">${esc(text ?? cls)}</span>`;
+const money = (c) => (c / 100).toFixed(2);
+const time = (iso) => iso ? new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+const rand = () => Math.random().toString(36).slice(2, 7);
+
+/* ---------- tabs ---------- */
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === "tab-" + name));
+  if (name === "orders") loadOrders(); if (name === "dead") loadDead(); if (name === "profile") loadProfile();
+}
+
+/* ---------- health + stats ---------- */
+async function health() {
+  try { await api("/health"); $("#h-wf").className = "dot ok"; } catch { $("#h-wf").className = "dot bad"; }
+  try { await api("/ui/mock/failure-profile"); $("#h-mock").className = "dot ok"; } catch { $("#h-mock").className = "dot bad"; }
+}
+let lastRuns = [];
+async function loadStats() {
+  const s = await api("/stats");
+  const inflight = Object.values(s.in_flight || {}).reduce((a, b) => a + b, 0);
+  const st = [
+    ["Total orders", s.total_orders, ""], ["Completed", s.by_final_state.completed, "green"],
+    ["Failed + compensated", s.by_final_state.failed, "red"], ["Compensation failed", s.by_final_state.compensation_failed, s.by_final_state.compensation_failed ? "red" : ""],
+    ["In flight", inflight, inflight ? "blue" : ""], ["Retries made", s.total_retries, "amber"],
+    ["Open dead letters", s.dead_letters.open || 0, (s.dead_letters.open || 0) ? "red" : ""],
+  ];
+  $("#stats").innerHTML = st.map(([l, v, c]) => `<div class="stat ${c}"><div class="label">${l}</div><div class="value">${v}</div></div>`).join("");
+  const open = s.dead_letters.open || 0;
+  $("#dl-count").style.display = open ? "inline" : "none"; $("#dl-count").textContent = open;
+
+  const r = Object.entries(s.retries_by_error).sort((a, b) => b[1] - a[1]);
+  $("#retries").innerHTML = r.length ? `<table>${r.map(([e, n]) => `<tr><td>${badge("retry", e)}</td><td style="text-align:right" class="mono">${n}</td></tr>`).join("")}</table>
+    <div class="muted small" style="margin-top:8px">Every retry reused its step's idempotency key. <b>request_in_progress</b> means the first attempt was still running on the server (a slow commit), so the retry waited instead of charging again.</div>` : `<div class="empty">No retries yet</div>`;
+
+  const runs = Object.entries(s.by_run).sort((a, b) => b[0].localeCompare(a[0]));
+  $("#runs").innerHTML = runs.length ? `<table><tr><th>Run</th><th>Completed</th><th>Failed</th><th>Other</th></tr>${runs.map(([id, c]) => {
+    const other = Object.entries(c).filter(([k]) => !["completed", "failed"].includes(k)).map(([k, n]) => `${k}: ${n}`).join(", ");
+    return `<tr><td class="mono">${esc(id)}</td><td>${c.completed || 0}</td><td>${c.failed || 0}</td><td class="small">${esc(other)}</td></tr>`; }).join("")}</table>` : `<div class="empty">No orders yet</div>`;
+  const ids = runs.map(([id]) => id).filter((id) => id !== "(none)");
+  if (ids.join() !== lastRuns.join()) {
+    lastRuns = ids;
+    for (const sel of ["#inv-run", "#f-run"]) {
+      const cur = $(sel).value;
+      $(sel).innerHTML = `<option value="">All ${sel === "#inv-run" ? "orders" : ""}</option>` + ids.map((id) => `<option ${id === cur ? "selected" : ""}>${esc(id)}</option>`).join("");
+    }
+  }
+}
+
+/* ---------- invariants ---------- */
+async function runChecks(runId) {
+  $("#inv-btn").disabled = true; $("#rules").innerHTML = `<div class="muted">Checking against the services' records…</div>`;
+  try {
+    const r = await api("/invariants" + (runId ? `?run_id=${encodeURIComponent(runId)}` : ""));
+    $("#inv-scope").textContent = `· ${r.orders_checked} orders checked${runId ? " in " + runId : ""} · ${r.all_passed ? "all rules pass" : "VIOLATIONS FOUND"}`;
+    $("#rules").innerHTML = Object.entries(r.rules).map(([name, rule]) => `
+      <div class="rule ${rule.passed ? "pass" : "fail"}">
+        <div class="name">${rule.passed ? "✅" : "❌"} ${esc(name.replace(/^R\d_/, "").replaceAll("_", " "))} ${badge(rule.passed ? "pass" : "fail", rule.passed ? "PASS" : rule.violation_count + " violations")}</div>
+        <div class="desc">${esc(rule.description)}</div>
+        ${rule.passed ? "" : `<div class="small mono" style="margin-top:6px">${rule.violations.slice(0, 5).map((v) => esc(v.order_id + (v.problem ? ": " + v.problem : ""))).join("<br>")}</div>`}
+      </div>`).join("");
+  } catch (e) { $("#rules").innerHTML = `<div class="banner fail">${esc(e.message)}</div>`; }
+  $("#inv-btn").disabled = false;
+}
+$("#inv-btn").onclick = () => runChecks($("#inv-run").value);
+
+/* ---------- scenarios ---------- */
+const SCENARIOS = [
+  { key: "normal", title: "Normal order", desc: "Goes through all four steps. Under the fault profile you will usually see a few retries.", body: () => ({ customer_id: "cust_" + rand() }) },
+  { key: "declined", title: "Declined card (permanent)", desc: "Payment is rejected with 402. Not retried; stock is released; order goes to dead letters.", body: () => ({ customer_id: PROFILE?.reject_payment_customers?.[0] || "cust_declined_1" }) },
+  { key: "undeliverable", title: "Undeliverable address", desc: "Charged first, then shipping rejects with 422: the payment is refunded and stock released.", body: () => ({ customer_id: PROFILE?.reject_shipping_customers?.[0] || "cust_noaddress_1" }) },
+  { key: "oos", title: "Out of stock", desc: "Reservation rejected at the first step; nothing to undo, payment is never touched.", body: () => ({ customer_id: "cust_" + rand(), sku: PROFILE?.out_of_stock_skus?.[0] || "sku_discontinued" }) },
+  { key: "crash1", title: "💥 Crash right after payment", desc: "Process dies after the charge succeeds but before it is checkpointed. On restart the charge is re-sent with the same key and replayed.", body: () => ({ customer_id: "cust_" + rand(), simulate_crash: "after_charge" }), crash: true },
+  { key: "crash2", title: "💥 Crash before shipment", desc: "Process dies after the charge was checkpointed. On restart it resumes at shipment; payment is not called again.", body: () => ({ customer_id: "cust_" + rand(), simulate_crash: "before_shipment" }), crash: true },
+];
+function renderScenarios() {
+  $("#scenarios").innerHTML = SCENARIOS.filter((s) => !s.crash || CONFIG.crash_simulation)
+    .map((s) => `<button class="scenario" data-key="${s.key}"><b>${s.title}</b><span>${s.desc}</span></button>`).join("");
+  document.querySelectorAll(".scenario").forEach((b) => b.onclick = () => placeScenario(b.dataset.key));
+}
+async function placeScenario(key) {
+  const sc = SCENARIOS.find((s) => s.key === key);
+  const order = { order_id: `demo-${key}-${rand()}`, amount_cents: 1000 + Math.floor(Math.random() * 9000), ...sc.body() };
+  try {
+    await api("/orders", { method: "POST", body: JSON.stringify(order) });
+    toast(sc.crash ? "Order placed. The workflow process will crash and restart in a few seconds…" : "Order placed");
+    openOrder(order.order_id);
+  } catch (e) { toast(e.message); }
+}
+
+/* ---------- chaos run ---------- */
+$("#chaos-btn").onclick = async () => {
+  const n = +$("#chaos-n").value, conc = +$("#chaos-c").value, share = +$("#chaos-r").value / 100;
+  const runId = "chaos-ui-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "").replace(/^(\d{8})/, "$1-");
+  const p = PROFILE || await api("/ui/mock/failure-profile");
+  const bad = [...p.reject_payment_customers.map((c) => ["customer_id", c]), ...p.reject_shipping_customers.map((c) => ["customer_id", c]), ...p.out_of_stock_skus.map((s) => ["sku", s])];
+  const orders = Array.from({ length: n }, (_, i) => {
+    const o = { order_id: `${runId}-${String(i).padStart(4, "0")}`, run_id: runId, customer_id: "cust_" + (1000 + Math.floor(Math.random() * 9000)),
+                sku: "sku_widget", quantity: 1 + Math.floor(Math.random() * 3), amount_cents: 500 + Math.floor(Math.random() * 19500) };
+    if (bad.length && Math.random() < share) { const [k, v] = bad[Math.floor(Math.random() * bad.length)]; o[k] = v; }
+    return o;
+  });
+  $("#chaos-btn").disabled = true;
+  const started = Date.now(); let submitted = 0;
+  const status = (final, extra = "") => {
+    $("#chaos-status").innerHTML = `<div><b class="mono">${runId}</b> · ${((Date.now() - started) / 1000).toFixed(0)} s</div>
+      <div>Submitted ${submitted}/${n}</div><div class="progress"><div style="width:${100 * submitted / n}%"></div></div>
+      <div>Final ${final}/${n}</div><div class="progress"><div style="width:${100 * final / n}%;background:var(--green)"></div></div>${extra}`;
+  };
+  status(0);
+  let next = 0;
+  const worker = async () => {
+    while (next < orders.length) {
+      const o = orders[next++];
+      for (let a = 0; a < 5; a++) { try { await api("/orders", { method: "POST", body: JSON.stringify(o) }); break; } catch { await new Promise((r) => setTimeout(r, 500 * 2 ** a)); } }
+      submitted++; if (submitted % 10 === 0) status(0);
+    }
+  };
+  await Promise.all(Array.from({ length: conc }, worker));
+  let rows = [];
+  while (true) {
+    rows = await api(`/orders?run_id=${encodeURIComponent(runId)}&limit=2000`);
+    const final = rows.filter((r) => FINAL.includes(r.status)).length;
+    status(final);
+    if (final >= n) break;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  const by = {}; rows.forEach((r) => by[r.status] = (by[r.status] || 0) + 1);
+  status(n, `<div style="margin-top:6px">${Object.entries(by).map(([k, v]) => badge(k, `${k}: ${v}`)).join(" ")}</div>`);
+  $("#chaos-btn").disabled = false;
+  await loadStats();
+  $("#inv-run").value = runId; await runChecks(runId);
+  $("#rules").scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+/* ---------- orders list ---------- */
+async function loadOrders() {
+  const q = new URLSearchParams({ limit: 200 });
+  if ($("#f-status").value) q.set("status", $("#f-status").value);
+  if ($("#f-run").value) q.set("run_id", $("#f-run").value);
+  const rows = await api("/orders?" + q);
+  $("#orders-body").innerHTML = rows.length ? rows.map((o) => `<tr class="click" data-id="${esc(o.order_id)}">
+    <td class="mono">${esc(o.order_id)}${o.gen > 1 ? ` <span class="badge b-neutral">gen ${o.gen}</span>` : ""}</td><td>${esc(o.customer_id)}</td>
+    <td class="mono">${money(o.amount_cents)}</td><td>${badge(o.status)}</td><td>${esc(o.current_step || "")}</td>
+    <td class="small">${o.failed_step ? `${esc(o.failed_step)} · ${esc(o.failure_kind)}` : ""}</td><td class="small">${time(o.created_at)}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">No orders</td></tr>`;
+  document.querySelectorAll("#orders-body tr.click").forEach((tr) => tr.onclick = () => openOrder(tr.dataset.id));
+}
+["#f-status", "#f-run"].forEach((s) => $(s).onchange = loadOrders);
+$("#f-open").onclick = () => $("#f-id").value.trim() && openOrder($("#f-id").value.trim());
+
+/* ---------- dead letters ---------- */
+async function loadDead() {
+  const rows = await api("/dead-letters?status=" + $("#dl-filter").value);
+  $("#dl-body").innerHTML = rows.length ? rows.map((d) => `<tr>
+    <td class="mono"><a href="#" data-open="${esc(d.order_id)}">${esc(d.order_id)}</a>${d.gen > 1 ? ` <span class="badge b-neutral">gen ${d.gen}</span>` : ""}</td>
+    <td>${esc(d.failed_step)}</td><td>${badge(d.failure_kind === "permanent" ? "permanent_error" : "gave_up", d.failure_kind)}</td>
+    <td class="small">${esc(d.reason)}</td>
+    <td class="small">${d.compensation.length ? d.compensation.map((c) => `${c.ok ? "✓" : "✗"} ${esc(c.undo)} → <b>${esc(c.result || c.error)}</b>`).join("<br>") : "nothing had happened, nothing to undo"}</td>
+    <td class="small">${time(d.created_at)}</td>
+    <td>${d.status === "open" ? `<button class="btn" data-retry="${esc(d.order_id)}">Retry</button>` : badge("neutral", d.status)}</td></tr>`).join("")
+    : `<tr><td colspan="7" class="empty">No dead letters</td></tr>`;
+  document.querySelectorAll("[data-open]").forEach((a) => a.onclick = (e) => { e.preventDefault(); openOrder(a.dataset.open); });
+  document.querySelectorAll("[data-retry]").forEach((b) => b.onclick = () => retryDead(b.dataset.retry));
+}
+$("#dl-filter").onchange = loadDead;
+async function retryDead(id) {
+  if (!confirm(`Retry order ${id}?\n\nDo this after fixing the cause (e.g. remove the customer from the failure profile). The order restarts from the first step with new idempotency keys.`)) return;
+  try { const r = await api(`/dead-letters/${encodeURIComponent(id)}/retry`, { method: "POST" }); toast(`Retrying as generation ${r.gen}`); loadDead(); openOrder(id); }
+  catch (e) { toast(e.message); }
+}
+
+/* ---------- order drawer ---------- */
+async function openOrder(id) {
+  currentOrder = id;
+  history.replaceState(null, "", "#order=" + encodeURIComponent(id));
+  $("#drawer").classList.add("open"); $("#drawer-bg").classList.add("open");
+  $("#d-body").innerHTML = `<div class="muted">Loading…</div>`;
+  clearTimeout(drawerTimer); await refreshOrder();
+}
+function closeDrawer() { currentOrder = null; history.replaceState(null, "", location.pathname); clearTimeout(drawerTimer); $("#drawer").classList.remove("open"); $("#drawer-bg").classList.remove("open"); }
+$("#drawer-close").onclick = closeDrawer; $("#drawer-bg").onclick = closeDrawer;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
+async function refreshOrder() {
+  const id = currentOrder; if (!id) return;
+  let d, rec = null;
+  try { d = await api("/orders/" + encodeURIComponent(id)); }
+  catch (e) {
+    // The workflow may be restarting after a simulated crash.
+    $("#d-live").innerHTML = `<span class="badge b-simulated_crash">workflow unreachable, restarting…</span>`;
+    drawerTimer = setTimeout(refreshOrder, 1500); return;
+  }
+  try { rec = await api("/ui/mock/orders/" + encodeURIComponent(id)); } catch {}
+  if (id !== currentOrder) return;
+  renderOrder(d, rec);
+  const live = !d.final;
+  $("#d-live").innerHTML = live ? `<span class="badge b-running">live · refreshing</span>` : `<span class="muted">final</span>`;
+  if (live) drawerTimer = setTimeout(refreshOrder, 1200);
+}
+
+function renderOrder(d, rec) {
+  const o = d.order, h = d.history, gen = o.gen;
+  $("#d-title").textContent = o.order_id; $("#d-badge").innerHTML = badge(o.status);
+  $("#d-meta").textContent = `${o.customer_id} · ${money(o.amount_cents)} · ${o.sku} × ${o.quantity}${gen > 1 ? ` · generation ${gen}` : ""}`;
+  const cur = h.filter((e) => e.gen === gen);
+
+  // pipeline
+  const nodes = STEPS.map((step) => {
+    const ev = cur.filter((e) => e.step === step);
+    const attempts = Math.max(0, ...ev.map((e) => e.attempt || 0));
+    const ok = ev.some((e) => e.outcome === "success");
+    const undo = cur.find((e) => UNDO_OF[e.step] === step && e.outcome === "success");
+    let cls = "skipped", s = "not reached";
+    if (ok) { cls = "done"; s = `done · ${attempts} attempt${attempts > 1 ? "s" : ""}`; }
+    if (o.failed_step === step) { cls = "failed"; s = `${o.failure_kind === "permanent" ? "rejected (permanent)" : "gave up after " + attempts + " attempts"}`; }
+    else if (!ok && ev.length && !d.final) { cls = "active"; s = `in progress · attempt ${attempts}`; }
+    if (undo) { const r = undo.detail?.status || ""; cls = "undone"; s += ` → undone: ${r.replaceAll("_", " ")}`; }
+    return `<div class="node ${cls}"><div class="t">${STEP_LABEL[step]}</div><div class="s">${esc(s)}</div></div>`;
+  });
+  const pipeline = `<div class="pipeline">${nodes.join('<div class="arrow">→</div>')}</div>`;
+
+  // banners
+  const banners = [];
+  const crash = h.find((e) => e.outcome === "simulated_crash"), resumed = h.find((e) => e.outcome === "resumed");
+  if (crash) banners.push(`<div class="banner crash">💥 The workflow process crashed at <b>${esc(crash.step)}</b>${resumed ? `, was restarted, and <b>resumed from its checkpoint at ${esc((resumed.detail?.resume_at || []).join(", "))}</b>.` : ". Waiting for the restart…"}</div>`);
+  if (o.status === "completed") banners.push(`<div class="banner ok">✅ Completed: charged once, shipped, confirmation sent.</div>`);
+  if (o.status === "failed") banners.push(`<div class="banner comp">↩️ Failed at <b>${esc(o.failed_step)}</b> (${esc(o.failure_kind)}: ${esc(o.failure_reason)}). Everything that happened was undone, and the order is in the dead letters.</div>`);
+  if (o.status === "compensation_failed") banners.push(`<div class="banner fail">Compensation did not finish. A person must check this order.</div>`);
+
+  // timeline
+  const t0 = h.length ? new Date(h[0].ts).getTime() : 0;
+  let lastGen = null;
+  const items = h.map((e) => {
+    let head = "";
+    if (e.gen !== lastGen && (gen > 1)) { head = `<li style="display:block;border:0"><div class="gen-head">Generation ${e.gen}${e.gen > 1 ? " (retried from dead letter, new keys)" : ""}</div></li>`; }
+    lastGen = e.gen;
+    const isUndo = !!UNDO_OF[e.step];
+    const outcomeCls = isUndo && e.outcome === "success" ? "undo" : e.outcome;
+    const det = e.detail || {};
+    const notes = [];
+    if (det.replayed) notes.push(`<span class="badge b-resumed">replayed: same key, stored result returned, no new charge</span>`);
+    if (e.http_status) notes.push(`<span class="mono small">HTTP ${e.http_status}</span>`);
+    if (e.error) notes.push(`<span class="mono small">${esc(e.error)}</span>`);
+    if (e.duration_ms != null) notes.push(`<span class="muted small">${e.duration_ms} ms</span>`);
+    let note = "";
+    if (det.key) note += `key <span class="mono">${esc(det.key)}</span>`;
+    if (isUndo && det.status) note += ` · result: <b>${esc(det.status)}</b>`;
+    if (e.outcome === "permanent_error") note += ` · <b>not retried</b>: ${esc(det.message)}`;
+    if (e.outcome === "gave_up") note += ` · gave up: outcome unknown, so this step is undone too`;
+    if (e.outcome === "resumed") note += `resumed from checkpoint at ${esc((det.resume_at || []).join(", "))}`;
+    if (e.outcome === "simulated_crash") note += esc(det.message);
+    if (e.step === "send_confirmation") note += esc(det.message || "");
+    if (e.step === "dead_letter") note += `stored for a person: ${esc(det.reason)}`;
+    const wait = e.backoff_s != null ? `<div class="wait">⏳ waited ${e.backoff_s.toFixed(2)} s before attempt ${e.attempt + 1}${det.retry_after ? ` (server asked for ≥ ${det.retry_after} s)` : ""}</div>` : "";
+    return head + `<li><div class="time">+${((new Date(e.ts).getTime() - t0) / 1000).toFixed(2)}s</div><div>
+      <div class="what"><b>${esc(STEP_LABEL[e.step] || e.step.replaceAll("_", " "))}</b>${e.attempt ? `<span class="muted small">attempt ${e.attempt}</span>` : ""}${badge(outcomeCls, e.outcome.replaceAll("_", " "))}${notes.join("")}</div>
+      ${note ? `<div class="note">${note}</div>` : ""}${wait}</div></li>`;
+  }).join("");
+  const summary = Object.entries(d.attempts_per_step).map(([s, n]) => `<span class="badge ${n > 1 ? "b-retry" : "b-neutral"}">${esc(s)}: ${n}</span>`).join(" ");
+
+  // service records
+  let records = `<div class="muted">Service records unavailable.</div>`;
+  if (rec) {
+    const tbl = (rows, cols) => rows.length ? `<table><tr>${cols.map((c) => `<th>${c[0]}</th>`).join("")}</tr>${rows.map((r) => `<tr>${cols.map((c) => `<td>${c[1](r)}</td>`).join("")}</tr>`).join("")}</table>` : `<div class="muted small">none</div>`;
+    const charges = rec.charges.length, live = rec.charges.filter((c) => c.status === "charged").length;
+    records = `<div class="rec">
+      <div class="banner ${charges <= gen && live <= 1 ? "ok" : "fail"}" style="margin-bottom:10px">💳 <b>${charges}</b> charge${charges === 1 ? "" : "s"} created · <b>${live}</b> still charged · <b>${rec.refunds.length}</b> refund${rec.refunds.length === 1 ? "" : "s"} · <b>${rec.shipments.filter((s) => s.status === "created").length}</b> live shipment</div>
+      <h3>Charges</h3>${tbl(rec.charges, [["id", (r) => `<span class="mono">${esc(r.id)}</span>`], ["amount", (r) => money(r.amount_cents)], ["status", (r) => badge(r.status === "charged" ? "completed" : "compensating", r.status)]])}
+      <h3>Refunds</h3>${tbl(rec.refunds, [["id", (r) => `<span class="mono">${esc(r.id)}</span>`], ["charge", (r) => `<span class="mono">${esc(r.charge_id)}</span>`], ["amount", (r) => money(r.amount_cents)]])}
+      <h3>Stock reservations</h3>${tbl(rec.reservations, [["id", (r) => `<span class="mono">${esc(r.id)}</span>`], ["status", (r) => badge(r.status === "reserved" ? "completed" : "compensating", r.status)]])}
+      <h3>Shipments</h3>${tbl(rec.shipments, [["id", (r) => `<span class="mono">${esc(r.id)}</span>`], ["status", (r) => badge(r.status === "created" ? "completed" : "compensating", r.status)]])}
+      <h3>Idempotency keys seen by the services</h3>
+      ${tbl(rec.idempotency_keys, [["operation", (r) => esc(r.op)], ["key", (r) => `<span class="mono">${esc(r.key)}</span>`], ["times received", (r) => r.hits > 1 ? `<span class="hits2">${r.hits}× (${r.hits - 1} replayed)</span>` : "1×"], ["result", (r) => r.status_code ? `HTTP ${r.status_code}` : esc(r.state)]])}
+      <div class="muted small" style="margin-top:6px">A key received more than once but with one charge is a retry that idempotency made harmless.</div>
+      <h3>Every request the services received (${rec.request_log.length})</h3>
+      ${tbl(rec.request_log.slice(-40), [["op", (r) => esc(r.op)], ["outcome", (r) => badge(/ok/.test(r.outcome) ? "success" : /replayed/.test(r.outcome) ? "resumed" : /rejected/.test(r.outcome) ? "permanent_error" : "retry", r.outcome)], ["HTTP", (r) => r.status_code]])}
+    </div>`;
+  }
+
+  $("#d-body").innerHTML = `${banners.join("")}<div class="card">${pipeline}<div class="small muted" style="margin-top:8px">Attempts per step: ${summary || "–"} · total time spent in backoff: <b>${d.total_backoff_s.toFixed(2)} s</b></div></div>
+    <div class="cols"><div class="card"><h2>Step history (from the workflow)</h2><ul class="tl">${items || '<li class="empty">No steps yet</li>'}</ul></div>
+    <div class="card"><h2>What the services really recorded</h2>${records}</div></div>`;
+}
+
+/* ---------- failure profile ---------- */
+const PRESETS = {
+  calm: { timeout_rate: 0, server_error_rate: 0, rate_limit_rate: 0 },
+  default: { timeout_rate: 0.2, server_error_rate: 0.1, rate_limit_rate: 0.05 },
+  heavy: { timeout_rate: 0.4, server_error_rate: 0.2, rate_limit_rate: 0.1 },
+};
+async function loadProfile() {
+  PROFILE = await api("/ui/mock/failure-profile");
+  const p = PROFILE;
+  $("#p-timeout").value = Math.round(p.timeout_rate * 100); $("#p-server").value = Math.round(p.server_error_rate * 100);
+  $("#p-rate").value = Math.round(p.rate_limit_rate * 100); $("#p-stall").value = p.timeout_stall_seconds; $("#p-ra").value = p.retry_after_seconds;
+  $("#p-comp").checked = p.faults_on_compensation; $("#p-pay").value = p.reject_payment_customers.join(", ");
+  $("#p-ship").value = p.reject_shipping_customers.join(", "); $("#p-sku").value = p.out_of_stock_skus.join(", ");
+  $("#policy").innerHTML = [
+    ["Client timeout", CONFIG.http_timeout_seconds + " s"], ["Max attempts per step", CONFIG.retry_max_attempts],
+    ["Backoff base", CONFIG.retry_base_delay_seconds + " s"], ["Backoff cap", CONFIG.retry_max_delay_seconds + " s"],
+    ["Idempotency key", "order : generation : step"],
+  ].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("");
+}
+const list = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+async function saveProfile(changes) {
+  try {
+    PROFILE = await api("/ui/mock/failure-profile", { method: "PUT", body: JSON.stringify(changes) });
+    $("#p-msg").textContent = "Saved at " + new Date().toLocaleTimeString(); toast("Failure profile saved"); loadProfile();
+  } catch (e) { $("#p-msg").textContent = e.message; toast(e.message); }
+}
+$("#p-save").onclick = () => saveProfile({
+  timeout_rate: +$("#p-timeout").value / 100, server_error_rate: +$("#p-server").value / 100, rate_limit_rate: +$("#p-rate").value / 100,
+  timeout_stall_seconds: +$("#p-stall").value, retry_after_seconds: +$("#p-ra").value, faults_on_compensation: $("#p-comp").checked,
+  reject_payment_customers: list($("#p-pay").value), reject_shipping_customers: list($("#p-ship").value), out_of_stock_skus: list($("#p-sku").value),
+});
+document.querySelectorAll("[data-preset]").forEach((b) => b.onclick = () => saveProfile(PRESETS[b.dataset.preset]));
+
+/* ---------- admin token ---------- */
+function renderAdmin() { $("#admin-btn").textContent = token() ? "🔑 Admin token set" : "🔑 Admin token"; }
+$("#admin-btn").onclick = () => { $("#admin-input").value = token(); $("#admin-modal").classList.add("open"); $("#admin-input").focus(); };
+$("#admin-save").onclick = () => { localStorage.setItem("adminToken", $("#admin-input").value.trim()); $("#admin-modal").classList.remove("open"); renderAdmin(); toast("Admin token saved in this browser"); };
+$("#admin-clear").onclick = () => { localStorage.removeItem("adminToken"); $("#admin-modal").classList.remove("open"); renderAdmin(); };
+$("#admin-modal").onclick = (e) => { if (e.target.id === "admin-modal") $("#admin-modal").classList.remove("open"); };
+
+/* ---------- start ---------- */
+(async function init() {
+  renderAdmin();
+  try { CONFIG = await api("/ui/config"); } catch {}
+  $("#mock-link").href = (CONFIG.mock_public_url || "#") + "/docs";
+  try { PROFILE = await api("/ui/mock/failure-profile"); } catch {}
+  renderScenarios(); health(); loadStats().catch(() => {});
+  // Deep links: /#order=<id> opens an order, /#orders /#dead /#profile open a tab.
+  const hash = decodeURIComponent(location.hash.slice(1));
+  if (hash.startsWith("order=")) openOrder(hash.slice(6));
+  else if (["orders", "dead", "profile"].includes(hash)) showTab(hash);
+  setInterval(() => {
+    loadStats().catch(() => {}); health();
+    if ($("#tab-orders").classList.contains("active")) loadOrders().catch(() => {});
+    if ($("#tab-dead").classList.contains("active")) loadDead().catch(() => {});
+  }, 4000);
+})();
+</script>
+</body>
+</html>

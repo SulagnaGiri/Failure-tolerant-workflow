@@ -74,6 +74,22 @@ Backoff is exponential with jitter: `ceiling = min(5s, 0.2s × 2^(attempt-1))`, 
 time between `ceiling/2` and `ceiling`. Every attempt, its error and its backoff go into
 the order's step history (`GET /orders/{id}`).
 
+## Dashboard
+
+The workflow serves a dashboard at its root URL (`/`), for example
+<https://workflow-production-27b0094b.up.railway.app/>. It uses only the API below, and relays
+the few mock-service calls it needs through `/ui/*`.
+
+| Tab | Shows |
+|---|---|
+| **Overview** | Live counts by final state; the four invariant checks with a "Run checks" button; one-click scenarios (normal, declined card, undeliverable, out of stock, crash after payment, crash before shipment); a **chaos run** button that fires N orders and checks the rules when they are all final; retries by error |
+| **Order detail** (click any order) | The pipeline coloured by what happened, every attempt with its HTTP status and **the backoff waited before the next one**, crash and resume events, and next to it **what the services really recorded**: charges, refunds, reservations, shipments and how many times each idempotency key was received |
+| **Dead letters** | Failing step, permanent or exhausted, reason, what compensation undid, and a **Retry** button (stretch goal) |
+| **Failure profile** | View and edit the mock's fault rates and rejection lists, with presets, and the workflow's retry policy |
+
+Links: `/#order=<id>` opens an order; `/#orders`, `/#dead` and `/#profile` open a tab. Changing
+the profile and retrying dead letters need the admin token (🔑 button, kept in the browser only).
+
 ## Why idempotency keys and retries have to be designed together
 
 A timeout tells you nothing about whether the request worked. The charge may have gone

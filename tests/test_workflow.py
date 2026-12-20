@@ -138,3 +138,19 @@ async def test_retry_from_dead_letter_after_fixing_the_cause(settings, mock_url,
 
         again = await client.post(f"/dead-letters/{order['order_id']}/retry")
         assert again.status_code == 404
+
+
+async def test_dashboard_and_mock_relay(settings, mock_url):
+    async with running_workflow(settings) as (app, client):
+        page = await client.get("/")
+        assert page.status_code == 200 and "Order workflow dashboard" in page.text
+        config = (await client.get("/ui/config")).json()
+        assert config["crash_simulation"] is True
+        profile = (await client.get("/ui/mock/failure-profile")).json()
+        assert "timeout_rate" in profile
+        updated = await client.put("/ui/mock/failure-profile", json={"rate_limit_rate": 0.0})
+        assert updated.status_code == 200
+        order = await place(client)
+        await app.state.runner.wait_all()
+        records = (await client.get(f"/ui/mock/orders/{order['order_id']}")).json()
+        assert len(records["charges"]) == 1
