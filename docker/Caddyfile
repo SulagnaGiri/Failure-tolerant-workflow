@@ -1,0 +1,7 @@
+{$WORKFLOW_DOMAIN} {
+	reverse_proxy workflow:8000
+}
+
+{$MOCK_DOMAIN} {
+	reverse_proxy mock:8001
+}

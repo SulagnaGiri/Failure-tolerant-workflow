@@ -1,0 +1,62 @@
+# docker compose up --build
+#   order workflow: http://localhost:8000   (docs at /docs)
+#   mock services:  http://localhost:8001
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data          # persistent volume: checkpoints + orders + ledger
+      - ./docker/init-databases.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  mock:
+    build: .
+    command: ["uvicorn", "mock_services.app:app", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/mock_services
+    ports:
+      - "${MOCK_PORT:-8001}:8001"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  workflow:
+    build: .
+    command: ["uvicorn", "workflow.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    # "always": a crashed workflow (including the simulated crash) is restarted,
+    # and on startup it resumes every in-flight order from its checkpoint.
+    restart: always
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@db:5432/order_workflow
+      MOCK_SERVICES_URL: http://mock:8001
+    ports:
+      - "${WORKFLOW_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mock:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

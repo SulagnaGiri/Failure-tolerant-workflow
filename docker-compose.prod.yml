@@ -1,0 +1,27 @@
+# Public deployment on one VM, with HTTPS from Caddy (automatic certificates).
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# Needs WORKFLOW_DOMAIN and MOCK_DOMAIN in .env, both pointing at the VM.
+services:
+  mock:
+    ports: !reset []
+  workflow:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      WORKFLOW_DOMAIN: ${WORKFLOW_DOMAIN:?set WORKFLOW_DOMAIN in .env}
+      MOCK_DOMAIN: ${MOCK_DOMAIN:?set MOCK_DOMAIN in .env}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - workflow
+      - mock
+
+volumes:
+  caddy_data:
