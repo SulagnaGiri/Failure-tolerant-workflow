@@ -26,7 +26,7 @@ class Settings:
     mock_public_url: str = field(default_factory=lambda: os.getenv("MOCK_PUBLIC_URL", ""))
 
     # The client gives up on a call after this long and treats it as a timeout.
-    http_timeout_seconds: float = field(default_factory=lambda: _f("HTTP_TIMEOUT_SECONDS", 1.0))
+    http_timeout_seconds: float = field(default_factory=lambda: _f("HTTP_TIMEOUT_SECONDS", 2.5))
 
     # Retry policy for forward steps (reserve, charge, ship).
     retry_max_attempts: int = field(default_factory=lambda: _i("RETRY_MAX_ATTEMPTS", 8))

@@ -34,7 +34,7 @@ class FailureProfile(BaseModel):
 
     # How long a "timed out" request stalls before the server gives up.
     # Must be longer than the workflow's client timeout to be seen as a timeout.
-    timeout_stall_seconds: float = Field(2.0, ge=0)
+    timeout_stall_seconds: float = Field(4.0, ge=0)
     # Retry-After sent with 429 responses and with 409 "request in progress".
     retry_after_seconds: float = Field(0.5, ge=0)
 
@@ -64,7 +64,7 @@ class FailureProfile(BaseModel):
             timeout_rate=_env_float("FAILURE_TIMEOUT_RATE", 0.20),
             server_error_rate=_env_float("FAILURE_SERVER_ERROR_RATE", 0.10),
             rate_limit_rate=_env_float("FAILURE_RATE_LIMIT_RATE", 0.05),
-            timeout_stall_seconds=_env_float("FAILURE_TIMEOUT_STALL_SECONDS", 2.0),
+            timeout_stall_seconds=_env_float("FAILURE_TIMEOUT_STALL_SECONDS", 4.0),
             retry_after_seconds=_env_float("FAILURE_RETRY_AFTER_SECONDS", 0.5),
             reject_payment_customers=_env_list(
                 "REJECT_PAYMENT_CUSTOMERS", "cust_declined_1,cust_declined_2,cust_declined_3"

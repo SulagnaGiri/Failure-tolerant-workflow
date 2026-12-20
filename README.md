@@ -222,36 +222,51 @@ The script reads the mock's failure profile, sends 200 orders (about 15% with a 
 customer or SKU), waits until all are final, then prints `/stats` and the `/invariants`
 result. It exits non-zero if any rule fails.
 
-### Results: 200 orders
+### Results: 200 orders on the deployed app
 
-> Run locally against both services with the default profile (1 s client timeout, 2 s server
-> stall). **TODO: replace with the run on the deployed URLs.**
+Live URLs:
 
-200 orders, all final in 19 s. Failure profile: 20% timeouts, 10% server errors, 5% rate limits,
-plus permanently rejected customers and SKUs.
+- Order workflow: <https://workflow-production-27b0094b.up.railway.app> (`/stats`, `/invariants`, `/docs`)
+- Mock services: <https://mock-production-ec724479.up.railway.app> (`/admin/failure-profile`, `/admin/ledger`)
+
+Run `chaos-20261220-222918-23d2` against those URLs: 200 orders, all final in 52 s. Failure
+profile: 20% timeouts, 10% server errors, 5% rate limits, plus permanently rejected customers
+and SKUs. Client timeout 2.5 s, injected stall 4 s.
 
 | Final state | Orders |
 |---|---|
-| completed | 168 |
-| failed (compensated, in dead letters) | 32 |
+| completed | 180 |
+| failed (compensated, in dead letters) | 20 |
 | compensation_failed | 0 |
 
 | Failed at step (kind) | Orders |
 |---|---|
-| charge_payment (permanent: card declined) | 15 |
-| create_shipment (permanent: undeliverable) | 9 |
-| reserve_stock (permanent: out of stock) | 6 |
-| charge_payment (retries exhausted) | 2 |
+| charge_payment (permanent: card declined) | 13 |
+| reserve_stock (permanent: out of stock) | 4 |
+| create_shipment (permanent: undeliverable) | 3 |
+| any step (retries exhausted) | 0 |
 
-| Retries by error | Count |
+| Retries by error (this run) | Count |
 |---|---|
-| timeout | 188 |
-| request_in_progress | 157 |
-| service_unavailable (5xx) | 139 |
-| rate_limited (429) | 50 |
+| timeout | 203 |
+| service_unavailable (5xx) | 98 |
+| request_in_progress (409) | 95 |
+| rate_limited (429) | 48 |
 
-Mock services saw 132 **replayed** requests: each is a retry that would have been a duplicate
-charge, shipment or reservation without its idempotency key.
+| Mock service requests (this run) | Count |
+|---|---|
+| ok (effect applied) | 579 |
+| replayed (same key, stored result returned) | 141 |
+| timeout: lost_response / slow_commit / dropped | 64 / 53 / 63 |
+| server_error | 99 |
+| in_progress | 95 |
+| rate_limited | 50 |
+| rejected (permanent) | 20 |
+
+The 141 **replayed** requests are retries that would each have been a duplicate charge,
+shipment or reservation without the idempotency key. In 117 of the injected timeouts the
+effect really happened (lost response or slow commit), which is exactly the case where a
+naive retry double-charges.
 
 | Rule | Result |
 |---|---|
@@ -260,9 +275,18 @@ charge, shipment or reservation without its idempotency key.
 | R3: every order final, compensation undid exactly what happened | PASS |
 | R4: permanent errors never retried | PASS |
 
-In both "retries exhausted" orders, the charge **had actually gone through** (a slow commit
-the workflow never saw confirmed). Compensation's refund found that charge and reversed it,
-so the ledger shows one charge, one refund and a net of 0.
+`GET /stats` on the workflow shows the cumulative counts of every run made on the deployment.
+
+### What the first deployed run taught us: timeouts must fit real latency
+
+The first deployed run used the local defaults (1 s client timeout, 2 s stall). Under the load
+of 200 concurrent orders a normal successful call took p50 310 ms, p90 850 ms and up to 1.1 s,
+so many healthy calls were cut off by the client. The workflow counted 653 timeouts while the
+mock had injected only 155, and 11 orders ran out of retries. **The rules still held**: in
+those orders compensation found and reversed whatever had really happened. But the client was
+creating its own failures. Raising the client timeout above the slowest normal response
+(2.5 s), and the injected stall above that (4 s), removed the false timeouts. The rerun above
+has 203 timeouts for 180 injected, and no exhausted retries.
 
 ## Deploy
 
@@ -279,6 +303,7 @@ with a persistent volume. `railway.json` sets the health check (`/health`) and
    PORT=8001
    DATABASE_URL=${{Postgres.DATABASE_URL}}
    ADMIN_TOKEN=<a long random string>
+   FAILURE_TIMEOUT_STALL_SECONDS=4
    ```
    Then **Settings → Networking → Generate Domain** (port 8001).
 3. **New → GitHub Repo → this repo** again. Rename the service to `workflow`. Variables:
@@ -289,6 +314,7 @@ with a persistent volume. `railway.json` sets the health check (`/health`) and
    MOCK_SERVICES_URL=http://${{mock.RAILWAY_PRIVATE_DOMAIN}}:8001
    MOCK_PUBLIC_URL=https://${{mock.RAILWAY_PUBLIC_DOMAIN}}
    ADMIN_TOKEN=<same string as above>
+   HTTP_TIMEOUT_SECONDS=2.5
    ```
    Then **Settings → Networking → Generate Domain** (port 8000).
 4. Check `https://<workflow-domain>/health` and `https://<mock-domain>/health`.
